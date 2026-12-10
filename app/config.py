@@ -43,9 +43,17 @@ class Settings(BaseSettings):
     huawei_mppt_count: int = 2
     huawei_has_battery: bool = True
 
+    # Sorgente dei dati Deye: "openhab" (storico) o "homeassistant" (dal cambio del 2026-12).
+    data_source: str = "openhab"
+
     # OpenHAB
     openhab_base_url: str = "http://192.168.0.200:8080"
     openhab_request_timeout_s: float = 5.0
+
+    # Home Assistant (usato se data_source = "homeassistant"). Il token di lunga durata va
+    # solo nel .env del mini-PC, mai nel repo.
+    ha_base_url: str = "http://192.168.0.200"
+    ha_token: str = ""
 
     poll_interval_s: float = 5.0
 

@@ -137,3 +137,73 @@ class OpenHabClient:
             if name in self._wanted:
                 out[name] = parse_number(it.get("state"))
         return out
+
+
+# Home Assistant: stessi valori di openHAB, letti dalle entita' del pacchetto modbus "deye"
+# (config di HA, packages/deye.yaml). Chiave = nome dell'item openHAB usato da tutto il resto
+# del codice, valore = entity_id in HA. Le conversioni (/10, /100, temperature) le fa gia' HA,
+# con le stesse formule dei transform JS di openHAB, quindi i numeri arrivano identici.
+HA_ENTITY_MAP: dict[str, str] = {
+    "DeyeModbusInverterAVoltage": "sensor.deye_inverter_a_voltage",
+    "DeyeModbusInverterBVoltage": "sensor.deye_inverter_b_voltage",
+    "DeyeModbusInverterCVoltage": "sensor.deye_inverter_c_voltage",
+    "DeyeModbusInverterACurrent": "sensor.deye_inverter_a_current",
+    "DeyeModbusInverterBCurrent": "sensor.deye_inverter_b_current",
+    "DeyeModbusInverterCCurrent": "sensor.deye_inverter_c_current",
+    "DeyeModbusInverterAPower": "sensor.deye_inverter_a_power",
+    "DeyeModbusInverterBPower": "sensor.deye_inverter_b_power",
+    "DeyeModbusInverterCPower": "sensor.deye_inverter_c_power",
+    "DeyeModbusInverterTotal": "sensor.deye_inverter_tot_power",
+    "DeyeModbusPv1Power": "sensor.deye_pv1_power",
+    "DeyeModbusPv2Power": "sensor.deye_pv2_power",
+    "DeyeModbusPvPower": "sensor.deye_pv_power",
+    "DeyeModbusProdDaily": "sensor.deye_day_production",
+    "DeyeModbusProdTotal": "sensor.deye_total_production",
+    "DeyeModbusProdTotalHi": "sensor.deye_total_production_high",
+    "DeyeModbusProdTotalLo": "sensor.deye_total_production_low",
+    "DeyeModbusAcTemp": "sensor.deye_ac_temperature",
+    "DeyeModbusDcTemp": "sensor.deye_dc_temperature",
+    "DeyeModbusBatteryTemp": "sensor.deye_battery_temperature",
+    "DeyeModbusBatterySoc": "sensor.deye_battery_soc",
+    "DeyeModbusGridAPower": "sensor.deye_grid_a_power",
+    "DeyeModbusGridBPower": "sensor.deye_grid_b_power",
+    "DeyeModbusGridCPower": "sensor.deye_grid_c_power",
+    "DeyeModbusGridACurrent": "sensor.deye_grid_a_current",
+    "DeyeModbusGridBCurrent": "sensor.deye_grid_b_current",
+    "DeyeModbusGridCCurrent": "sensor.deye_grid_c_current",
+    "DeyeModbusGridTotal": "sensor.deye_grid_tot_power",
+    "DeyeModbusLoadTotal": "sensor.deye_load_tot_power",
+}
+assert set(HA_ENTITY_MAP) == set(DEYE_ITEMS), "HA_ENTITY_MAP deve coprire tutti i DEYE_ITEMS"
+
+HA_NULL_STATES = {"unavailable", "unknown"}
+
+
+class HomeAssistantClient:
+    """Stessa interfaccia di OpenHabClient, ma legge dalla REST di Home Assistant.
+
+    Una sola GET /api/states (come la batch /rest/items di openHAB), poi filtra le entita'
+    mappate e restituisce il dict con i nomi degli item openHAB, cosi' il resto
+    dell'emulatore non cambia.
+    """
+
+    def __init__(self, base_url: str, token: str, timeout_s: float = 5.0) -> None:
+        self._base = base_url.rstrip("/")
+        self._client = httpx.AsyncClient(
+            timeout=timeout_s, headers={"Authorization": f"Bearer {token}"})
+        self._by_entity = {eid: item for item, eid in HA_ENTITY_MAP.items()}
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+    async def fetch_all(self) -> dict[str, float | None]:
+        resp = await self._client.get(f"{self._base}/api/states")
+        resp.raise_for_status()
+        out: dict[str, float | None] = {}
+        for st in resp.json():
+            item = self._by_entity.get(st.get("entity_id"))
+            if item is None:
+                continue
+            raw = st.get("state")
+            out[item] = None if raw in HA_NULL_STATES else parse_number(raw)
+        return out

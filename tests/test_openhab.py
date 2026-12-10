@@ -49,3 +49,27 @@ async def test_fetch_all_filters_wanted_items():
     assert out["DeyeModbusInverterAVoltage"] == 238.7
     assert out["DeyeModbusInverterTotal"] == 9996
     assert out["DeyeModbusBatterySoc"] is None
+
+
+@pytest.mark.asyncio
+async def test_ha_client_maps_entities_to_openhab_items():
+    from app.openhab import HA_ENTITY_MAP, HomeAssistantClient
+    with respx.mock(base_url="http://ha") as m:
+        route = m.get("/api/states").mock(return_value=httpx.Response(200, json=[
+            {"entity_id": "sensor.deye_inverter_a_voltage", "state": "238.7"},
+            {"entity_id": "sensor.deye_inverter_tot_power", "state": "9996"},
+            {"entity_id": "sensor.deye_battery_soc", "state": "unavailable"},
+            {"entity_id": "sensor.deye_grid_a_power", "state": "-120"},
+            {"entity_id": "light.qualcosa", "state": "on"},  # va scartato
+        ]))
+        c = HomeAssistantClient("http://ha", "segreto")
+        out = await c.fetch_all()
+        await c.close()
+    assert route.calls[0].request.headers["Authorization"] == "Bearer segreto"
+    assert out == {
+        "DeyeModbusInverterAVoltage": 238.7,
+        "DeyeModbusInverterTotal": 9996,
+        "DeyeModbusBatterySoc": None,
+        "DeyeModbusGridAPower": -120,
+    }
+    assert len(set(HA_ENTITY_MAP.values())) == len(HA_ENTITY_MAP)

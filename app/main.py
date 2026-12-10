@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse
 
 from app import registers as R
 from app.config import Settings, get_settings
-from app.openhab import OpenHabClient
+from app.openhab import HomeAssistantClient, OpenHabClient
 from app.server import RECENT_PDU, HuaweiModbusEmulator, run_mock_poller, run_modbus_server, run_openhab_poller
 
 log = logging.getLogger("huawei-emu")
@@ -40,12 +40,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _configure_logging(settings)
 
     emulator = HuaweiModbusEmulator(settings)
-    oh = OpenHabClient(settings.openhab_base_url, settings.openhab_request_timeout_s)
+    if settings.data_source.lower() == "homeassistant":
+        if not settings.ha_token:
+            raise RuntimeError("DATA_SOURCE=homeassistant ma HA_TOKEN e' vuoto nel .env")
+        oh = HomeAssistantClient(settings.ha_base_url, settings.ha_token,
+                                 settings.openhab_request_timeout_s)
+    else:
+        oh = OpenHabClient(settings.openhab_base_url, settings.openhab_request_timeout_s)
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
         log.info("starting Modbus server + %s poller in background",
-                 "MOCK" if settings.mock_mode else "OH")
+                 "MOCK" if settings.mock_mode else settings.data_source)
         modbus_task = asyncio.create_task(
             run_modbus_server(emulator, settings.modbus_host, settings.modbus_port)
         )
